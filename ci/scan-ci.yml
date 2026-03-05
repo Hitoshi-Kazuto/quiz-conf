@@ -1,0 +1,109 @@
+##########################################################
+# Quiz_Conf — Security Scanning Jobs
+#
+# SAST, dependency scanning, container scanning, secrets.
+# Included by stages-ci.yml
+#
+# NOTE: GitLab SAST & Secret-Detection templates are
+# included from stages-ci.yml (not here) because GitLab
+# resolves includes at the top-level pipeline context.
+##########################################################
+
+# ═══════════════ SAST (override template defaults) ═══════
+
+sast:
+  stage: scan
+  variables:
+    SAST_EXCLUDED_PATHS: "node_modules,venv,.venv,__pycache__"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# ═══════════════ Dependency Scanning ═════════════════════
+
+dependency-scan:backend:
+  stage: scan
+  image: python:${PYTHON_VERSION}-slim
+  extends: .pip-cache
+  before_script:
+    - pip install pip-audit
+  script:
+    - pip-audit -r backend/requirements.txt --format json --output backend/pip-audit.json || true
+  artifacts:
+    when: always
+    paths:
+      - backend/pip-audit.json
+    expire_in: 7 days
+  rules:
+    - changes:
+        - backend/requirements.txt
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+dependency-scan:frontend:
+  stage: scan
+  image: node:${NODE_VERSION}-alpine
+  script:
+    - cd frontend && npm audit --json > npm-audit.json || true
+  artifacts:
+    when: always
+    paths:
+      - frontend/npm-audit.json
+    expire_in: 7 days
+  rules:
+    - changes:
+        - frontend/package-lock.json
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# ═══════════════ Container Scanning (Trivy) ══════════════
+
+container-scan:backend:
+  stage: scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - trivy image --exit-code 0 --severity HIGH,CRITICAL --format json --output trivy-backend.json $BACKEND_IMAGE:$IMAGE_TAG
+  artifacts:
+    when: always
+    paths:
+      - trivy-backend.json
+    expire_in: 7 days
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  needs:
+    - build:backend
+
+container-scan:frontend:
+  stage: scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - trivy image --exit-code 0 --severity HIGH,CRITICAL --format json --output trivy-frontend.json $FRONTEND_IMAGE:$IMAGE_TAG
+  artifacts:
+    when: always
+    paths:
+      - trivy-frontend.json
+    expire_in: 7 days
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  needs:
+    - build:frontend
+
+# ═══════════════ Secret Detection (override template) ════
+
+secret_detection:
+  stage: scan
+  variables:
+    SECRET_DETECTION_EXCLUDED_PATHS: "node_modules,venv,.venv"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

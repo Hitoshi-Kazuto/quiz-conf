@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: quiz-frontend
+  namespace: quiz-generator
+  labels:
+    app: quiz-frontend
+    app.kubernetes.io/name: quiz-frontend
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/part-of: quiz-generator
+spec:
+  type: ClusterIP
+  selector:
+    app: quiz-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP

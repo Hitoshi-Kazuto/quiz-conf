@@ -1,0 +1,101 @@
+##########################################################
+# Quiz_Conf — Common Reusable Job Templates
+#
+# Hidden jobs (prefixed with .) that other jobs extend.
+# Included by stages-ci.yml
+##########################################################
+
+# ── Fetch Quiz_Conf repo (for Dockerfiles & K8s manifests) ─
+# Jobs that need files from Quiz_Conf must extend this.
+.fetch-quiz-conf:
+  before_script:
+    - |
+      if [ ! -d "$QUIZ_CONF_DIR" ]; then
+        git clone --depth 1 --branch "$QUIZ_CONF_REF" "$QUIZ_CONF_REPO" "$QUIZ_CONF_DIR"
+      fi
+
+# ── Docker Build & Push ──────────────────────────────────
+# Required variables per job:
+#   DOCKER_IMAGE     - full registry image path
+#   DOCKERFILE_PATH  - path to Dockerfile relative to Quiz_Conf root
+#   BUILD_CONTEXT    - path to build context (relative to QuizGenerator root)
+# Optional:
+#   BUILD_ARGS       - extra --build-arg flags
+#   BUILD_CONTEXTS   - extra --build-context flags (for named contexts)
+.docker-build:
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_BUILDKIT: "1"
+  before_script:
+    - apk add --no-cache git
+    - |
+      if [ ! -d "$QUIZ_CONF_DIR" ]; then
+        git clone --depth 1 --branch "$QUIZ_CONF_REF" "$QUIZ_CONF_REPO" "$QUIZ_CONF_DIR"
+      fi
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+  script:
+    - |
+      docker build \
+        --cache-from $DOCKER_IMAGE:latest \
+        --tag $DOCKER_IMAGE:$IMAGE_TAG \
+        --tag $DOCKER_IMAGE:latest \
+        ${BUILD_ARGS:-} \
+        ${BUILD_CONTEXTS:-} \
+        -f $QUIZ_CONF_DIR/$DOCKERFILE_PATH \
+        $BUILD_CONTEXT
+    - docker push $DOCKER_IMAGE:$IMAGE_TAG
+    - docker push $DOCKER_IMAGE:latest
+  after_script:
+    - docker logout $CI_REGISTRY || true
+
+# ── Kubernetes Deploy ────────────────────────────────────
+.k8s-deploy:
+  image:
+    name: bitnami/kubectl:latest
+    entrypoint: [""]
+  before_script:
+    - |
+      if [ ! -d "$QUIZ_CONF_DIR" ]; then
+        git clone --depth 1 --branch "$QUIZ_CONF_REF" "$QUIZ_CONF_REPO" "$QUIZ_CONF_DIR"
+      fi
+    - kubectl config use-context $KUBE_CONTEXT
+  script:
+    - |
+      export IMAGE_TAG=$IMAGE_TAG
+      export CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE
+      for manifest in $K8S_MANIFESTS; do
+        envsubst < "$QUIZ_CONF_DIR/$manifest" | kubectl apply -f -
+      done
+    - kubectl -n $K8S_NAMESPACE rollout status deployment/$DEPLOYMENT_NAME --timeout=300s
+
+# ── Test Base ────────────────────────────────────────────
+.test-base:
+  artifacts:
+    when: always
+    reports:
+      junit: $JUNIT_REPORT_PATH
+    expire_in: 7 days
+
+# ── Cache for Node modules ──────────────────────────────
+.node-cache:
+  cache:
+    key:
+      files:
+        - frontend/package-lock.json
+    paths:
+      - frontend/node_modules/
+    policy: pull-push
+
+# ── Cache for Python pip ────────────────────────────────
+.pip-cache:
+  cache:
+    key:
+      files:
+        - backend/requirements.txt
+    paths:
+      - .pip-cache/
+    policy: pull-push
+  variables:
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip-cache"

@@ -1,0 +1,53 @@
+##########################################################
+# Quiz_Conf — stages-ci.yml
+#
+# MASTER INCLUDE FILE
+# This is the single entry point referenced by
+# QuizGenerator's .gitlab-ci.yml via:
+#
+#   include:
+#     - project: '<group>/Quiz_Conf'
+#       ref: main
+#       file: '/ci/stages-ci.yml'
+#
+# It defines the pipeline stages and includes all
+# component files + GitLab security templates.
+##########################################################
+
+# ── Pipeline Stages ──────────────────────────────────────
+stages:
+  - lint
+  - test
+  - scan
+  - build
+  - deploy-staging
+  - deploy-production
+
+# ── Include All Components ───────────────────────────────
+# Note: local: paths resolve relative to Quiz_Conf repo
+# when this file is included via include:project.
+# GitLab security templates must be included here (not in
+# scan-ci.yml) to ensure proper resolution.
+include:
+  - local: '/ci/variables.yml'
+  - local: '/ci/common-jobs.yml'
+  - local: '/ci/dev-flow.yml'
+  - local: '/ci/scan-ci.yml'
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
+# ── Default Settings ─────────────────────────────────────
+default:
+  interruptible: true
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+# ── Workflow Rules ───────────────────────────────────────
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG

@@ -1,0 +1,53 @@
+##########################################################
+# QuizGenerator — Local Development Docker Compose
+#
+# Usage:
+#   Place Quiz_Conf and QuizGenerator as sibling directories,
+#   then run from the Quiz_Conf directory:
+#     docker-compose up --build
+##########################################################
+
+services:
+  backend:
+    build:
+      context: ../QuizGenerator/backend
+      dockerfile: ../../Quiz_Conf/docker/backend/Dockerfile
+    container_name: quiz-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - MONGO_URL=${MONGO_URL}
+      - DB_NAME=${DB_NAME:-quiz_generator}
+      - SECRET_KEY=${SECRET_KEY}
+    env_file:
+      - ../QuizGenerator/backend/.env
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - quiz-network
+
+  frontend:
+    build:
+      context: ../QuizGenerator/frontend
+      dockerfile: ../../Quiz_Conf/docker/frontend/Dockerfile
+      args:
+        REACT_APP_API_BASE_URL: http://localhost:8000
+    container_name: quiz-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - quiz-network
+
+networks:
+  quiz-network:
+    driver: bridge

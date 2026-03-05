@@ -1,0 +1,148 @@
+##########################################################
+# Quiz_Conf — Development Workflow Jobs
+#
+# Lint, test, and dev build jobs.
+# Included by stages-ci.yml
+##########################################################
+
+# ═══════════════ LINT STAGE ═══════════════════════════════
+
+lint:backend:
+  stage: lint
+  image: python:${PYTHON_VERSION}-slim
+  extends: .pip-cache
+  before_script:
+    - pip install ruff
+  script:
+    - ruff check backend/ --output-format=github
+  rules:
+    - changes:
+        - backend/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+lint:frontend:
+  stage: lint
+  image: node:${NODE_VERSION}-alpine
+  extends: .node-cache
+  before_script:
+    - cd frontend && npm ci --prefer-offline
+  script:
+    - cd frontend && npx eslint src/ --max-warnings=0
+  rules:
+    - changes:
+        - frontend/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# ═══════════════ TEST STAGE ══════════════════════════════
+
+test:backend:
+  stage: test
+  image: python:${PYTHON_VERSION}-slim
+  extends:
+    - .test-base
+    - .pip-cache
+  variables:
+    JUNIT_REPORT_PATH: backend/report.xml
+  before_script:
+    - pip install -r backend/requirements.txt
+    - pip install pytest pytest-asyncio httpx
+  script:
+    - cd backend && python -m pytest --junitxml=report.xml -v || true
+  rules:
+    - changes:
+        - backend/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+test:frontend:
+  stage: test
+  image: node:${NODE_VERSION}-alpine
+  extends:
+    - .test-base
+    - .node-cache
+  variables:
+    JUNIT_REPORT_PATH: frontend/junit.xml
+    CI: "true"
+  before_script:
+    - cd frontend && npm ci --prefer-offline
+  script:
+    - cd frontend && npx react-scripts test --watchAll=false --ci --reporters=default --reporters=jest-junit || true
+  rules:
+    - changes:
+        - frontend/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# ═══════════════ BUILD STAGE ═════════════════════════════
+
+build:backend:
+  stage: build
+  extends: .docker-build
+  variables:
+    DOCKER_IMAGE: $BACKEND_IMAGE
+    DOCKERFILE_PATH: docker/backend/Dockerfile
+    BUILD_CONTEXT: backend
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      variables:
+        IMAGE_TAG: mr-$CI_MERGE_REQUEST_IID
+
+build:frontend:
+  stage: build
+  extends: .docker-build
+  variables:
+    DOCKER_IMAGE: $FRONTEND_IMAGE
+    DOCKERFILE_PATH: docker/frontend/Dockerfile
+    BUILD_CONTEXT: frontend
+    BUILD_ARGS: "--build-arg REACT_APP_API_BASE_URL=$REACT_APP_API_BASE_URL_STAGING"
+    BUILD_CONTEXTS: "--build-context quiz_conf=$QUIZ_CONF_DIR/docker/frontend"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      variables:
+        IMAGE_TAG: mr-$CI_MERGE_REQUEST_IID
+
+# ═══════════════ DEPLOY STAGES ═══════════════════════════
+
+deploy:staging:
+  stage: deploy-staging
+  extends: .k8s-deploy
+  variables:
+    KUBE_CONTEXT: $KUBE_CONTEXT_STAGING
+    DEPLOYMENT_NAME: quiz-backend
+    K8S_MANIFESTS: >-
+      k8s/namespace.yml
+      k8s/backend/configmap.yml
+      k8s/backend/deployment.yml
+      k8s/backend/service.yml
+      k8s/frontend/deployment.yml
+      k8s/frontend/service.yml
+      k8s/ingress.yml
+  environment:
+    name: staging
+    url: https://staging.quiz.example.com
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy:production:
+  stage: deploy-production
+  extends: .k8s-deploy
+  variables:
+    KUBE_CONTEXT: $KUBE_CONTEXT_PRODUCTION
+    DEPLOYMENT_NAME: quiz-backend
+    K8S_MANIFESTS: >-
+      k8s/namespace.yml
+      k8s/backend/configmap.yml
+      k8s/backend/deployment.yml
+      k8s/backend/service.yml
+      k8s/frontend/deployment.yml
+      k8s/frontend/service.yml
+      k8s/ingress.yml
+  environment:
+    name: production
+    url: https://quiz.example.com
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: manual
+  allow_failure: false

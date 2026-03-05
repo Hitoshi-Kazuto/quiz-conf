@@ -1,0 +1,32 @@
+##########################################################
+# Quiz_Conf — Shared CI/CD Variables
+#
+# Included by stages-ci.yml → consumed by all pipeline jobs
+##########################################################
+
+variables:
+  # ── Docker / Registry ──────────────────────────────────
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+
+  BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend
+  FRONTEND_IMAGE: $CI_REGISTRY_IMAGE/frontend
+
+  # ── Language Versions ──────────────────────────────────
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "20"
+
+  # ── Kubernetes ─────────────────────────────────────────
+  K8S_NAMESPACE: quiz-generator
+  K8S_REPLICAS_STAGING: "1"
+  K8S_REPLICAS_PRODUCTION: "2"
+
+  # ── Quiz_Conf Repository (cloned for Dockerfiles & K8s) ─
+  QUIZ_CONF_REPO: "${CI_SERVER_PROTOCOL}://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_NAMESPACE}/Quiz_Conf.git"
+  QUIZ_CONF_REF: main
+  QUIZ_CONF_DIR: .quiz-conf
+
+  # ── Build Args ─────────────────────────────────────────
+  REACT_APP_API_BASE_URL_STAGING: "https://staging-api.quiz.example.com"
+  REACT_APP_API_BASE_URL_PRODUCTION: "https://api.quiz.example.com"

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quiz-backend-config
+  namespace: quiz-generator
+  labels:
+    app: quiz-backend
+    app.kubernetes.io/name: quiz-backend
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: quiz-generator
+data:
+  DB_NAME: "quiz_generator"
+  # Add non-secret configuration here
+  # MONGO_URL, SECRET_KEY, and GEMINI_API_KEY should be in a Secret resource
